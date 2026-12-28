@@ -524,7 +524,7 @@ class DragCoefficientPlot(QWidget):
             n_players = len(unique_players)
 
             # Use tab10 or tab20 colormap for categorical data
-            cmap = cm.get_cmap('tab10' if n_players <= 10 else 'tab20')
+            cmap = matplotlib.colormaps['tab10' if n_players <= 10 else 'tab20']
             player_to_idx = {p: i for i, p in enumerate(unique_players)}
 
             # Vectorized color generation for player coloring
@@ -566,7 +566,7 @@ class DragCoefficientPlot(QWidget):
 
             # Normalize color data for coloring
             norm = colors.Normalize(vmin=color_min, vmax=color_max)
-            cmap = cm.get_cmap('turbo')  # Wide color range: blue -> cyan -> green -> yellow -> red
+            cmap = matplotlib.colormaps['turbo']  # Wide color range: blue -> cyan -> green -> yellow -> red
 
             # Vectorized color generation for continuous coloring
             norm_vals = norm(color_data)

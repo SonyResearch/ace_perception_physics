@@ -24,7 +24,7 @@ def get_params(
     b1_piecewise_racket: float = 1.241,
     v_t_piecewise_racket: float = -3.031,
     use_compact_residual_model: bool = True,
-    compact_residual_model_name: str = "residual_model_compact.exponential.dim8.pre1002_wo0428.RCM-118.onnx",
+    compact_residual_model_name: str = "proposed_model_tangential_COR_residual.onnx",
     test_new_model: bool = True,
 ) -> Dict[str, Any]:
     """Return a physics-parameters dict with sensible defaults."""

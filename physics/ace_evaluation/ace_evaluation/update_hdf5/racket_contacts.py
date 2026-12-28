@@ -151,12 +151,20 @@ def _run_onnx_rcm(session, input_dict, velxyz, spinxyz, posyz,
                    _velocity_out, _angular_velocity_out,
                    ball_pos, ball_vel, ball_spin,
                    racket_pos, racket_quat, racket_vel,
-                   racket_angular_vel=None):
+                   racket_angular_vel=None, output_names=None):
     """Run the ONNX RCM and return (post_velocity, post_spin) in world frame.
 
     When *racket_angular_vel* is provided, uses the RcmPlus formulation
     (subtracts angular velocity contributions before the model and adds
     them back afterwards).  Otherwise uses the OldRcm formulation.
+
+    *output_names* defaults to ``_RCM_OUTPUTS`` (the attention-blended
+    ``*_Att`` outputs, i.e. the deployed "Proposed" model). Passing
+    ``["Velocity_Output", "Spin_Output"]`` instead reads the same model's
+    non-attention outputs, which are mathematically equivalent to forcing
+    the dynamic attention factor to 1 (see ``Regressor.forward`` in
+    ``residual_rcm/scripts/train_model.py``) — this is the "w/o dynamic
+    att" ablation and requires no separate model file.
     """
     location = _determine_contact_face(ball_pos, racket_pos, racket_quat)
     racket_ball = ball_pos - racket_pos
@@ -180,10 +188,138 @@ def _run_onnx_rcm(session, input_dict, velxyz, spinxyz, posyz,
     spinxyz[:] = inv_rotation.apply(spinxyz)
     posyz[:] = inv_rotation.apply(racket_ball)[1:]
 
-    outputs = session.run(_RCM_OUTPUTS, input_dict)
+    outputs = session.run(output_names or _RCM_OUTPUTS, input_dict)
 
     post_vel = rotation.apply(outputs[0]).flatten() + racket_vel
     post_spin = rotation.apply(outputs[1]).flatten()
+
+    if racket_angular_vel is not None:
+        post_vel += r_omega
+        post_spin += racket_angular_vel
+
+    return post_vel.astype(np.float64), post_spin.astype(np.float64)
+
+
+# ── Analytical baseline (no residual NN) ─────────────────────────────────
+#
+# The "Proposed" model (compact_residual_model_name) adds a neural-network
+# residual on top of an analytical rebound model:
+#   Velocity_Output_Att = NN_output * att_factor + nakashima_output
+# Forcing att_factor = 0 removes the NN's contribution entirely, leaving
+# just `nakashima_output`, reimplemented below.
+#
+# This MUST match the `nakashima_type` the loaded model was trained and
+# exported with (residual_rcm/proposed_model_config.yaml → the copy saved
+# in the run's .hydra/config.yaml), because that term is baked into the
+# exported graph. `_assert_baseline_matches_model` verifies it at init.
+_NAKASHIMA_TYPE = "tangential_COR"
+
+
+def _nakashima_baseline(state):
+    """Analytical rebound model on a contact-frame [vx,vy,vz,wx,wy,wz] state.
+
+    Port of ``get_dynamic_nakashima_res`` (residual_rcm/scripts/utils.py).
+    """
+    r = 0.02
+
+    if _NAKASHIMA_TYPE == "tangential_COR":
+        e0, e1, alpha = 0.914327, -0.022615, 0.0
+        et0, et1, c_spin = 0.792148, -0.007394, 0.276443
+
+        vn = state[0]
+        u1 = state[1] - r * state[5]
+        u2 = state[2] + r * state[4]
+        u_mag = np.sqrt(u1 ** 2 + u2 ** 2 + 1e-12)
+        et = np.clip(et0 + et1 * u_mag, 0.0, 1.0)
+        kp = 0.4 * (1 + et)
+
+        mat = np.zeros((6, 6))
+        mat[0, 0] = -np.clip(e0 + e1 * np.abs(vn), 0.0, 1.0)
+        mat[1, 1] = mat[2, 2] = 1 - kp + alpha * vn
+        mat[1, 5] = kp * r
+        mat[2, 4] = -kp * r
+        mat[4, 2] = -1.5 * kp / r
+        mat[5, 1] = 1.5 * kp / r
+        mat[3, 3] = 1 - c_spin
+        mat[4, 4] = mat[5, 5] = 1 - 1.5 * kp
+        return mat @ state
+
+    ball_density, coeff_elasticity_factor_racket, coeff_restitution_racket = 81.2, 1.928e-3, 0.79
+    kp = coeff_elasticity_factor_racket / ((4.0 / 3.0) * np.pi * r ** 3 * ball_density)
+
+    a_u = np.array([[-coeff_restitution_racket, 0, 0], [0, 1 - kp, 0], [0, 0, 1 - kp]])
+    b_u = np.array([[0, 0, 0], [0, 0, kp * r], [0, -kp * r, 0]])
+    a_o = np.array([[0, 0, 0], [0, 0, -1.5 * kp / r], [0, 1.5 * kp / r, 0]])
+    b_o = np.array([[1, 0, 0], [0, 1 - 1.5 * kp, 0], [0, 0, 1 - 1.5 * kp]])
+    return np.block([[a_u, b_u], [a_o, b_o]]) @ state
+
+
+def _assert_baseline_matches_model(session):
+    """Check ``_nakashima_baseline`` reproduces the term baked into *session*.
+
+    Since Att = NN*att + nak and NonAtt = NN + nak, the ratio
+    (Att - nak) / (NonAtt - nak) must be the same att scalar for all six
+    components. A mismatched baseline breaks that agreement, which is the
+    only way to catch a wrong `_NAKASHIMA_TYPE` — a wrong one still yields
+    plausible-looking numbers.
+    """
+    rng = np.random.default_rng(0)
+    for _ in range(8):
+        state = np.concatenate([rng.normal(scale=6.0, size=3), rng.normal(scale=60.0, size=3)])
+        feed = np.concatenate([state, rng.normal(scale=0.02, size=2)]).astype(np.float32).reshape(1, 8)
+        vel, spin, vel_att, spin_att = session.run(
+            ["Velocity_Output", "Spin_Output", "Velocity_Output_Att", "Spin_Output_Att"],
+            {"Ball_Pre_State": feed},
+        )
+        nak = _nakashima_baseline(state)
+        non_att = np.concatenate([vel.flatten(), spin.flatten()])
+        att = np.concatenate([vel_att.flatten(), spin_att.flatten()])
+
+        denom = non_att - nak
+        if np.min(np.abs(denom)) < 1e-6:
+            continue
+        ratios = (att - nak) / denom
+        if np.ptp(ratios) > 1e-3:
+            warnings.warn(
+                f"Analytical baseline does not match the loaded RCM model "
+                f"(att_factor inconsistent across components: {ratios}). "
+                f"_NAKASHIMA_TYPE={_NAKASHIMA_TYPE!r} likely disagrees with the "
+                f"nakashima_type this model was exported with — the "
+                f"'w/o residual NN' ablation will be wrong."
+            )
+            return
+
+
+def _run_nakashima_no_residual(ball_pos, ball_vel, ball_spin,
+                                racket_pos, racket_quat, racket_vel,
+                                racket_angular_vel=None):
+    """Analytical-only baseline: same contact-frame transform as
+    ``_run_onnx_rcm`` but with the NN residual zeroed out (att_factor=0).
+    This is the "w/o residual NN" ablation — no trained model involved.
+    """
+    location = _determine_contact_face(ball_pos, racket_pos, racket_quat)
+    racket_ball = ball_pos - racket_pos
+
+    if racket_angular_vel is not None:
+        r_omega = np.cross(racket_angular_vel, racket_ball)
+        vel_local = ball_vel - racket_vel - r_omega
+        spin_local = ball_spin - racket_angular_vel
+    else:
+        r_omega = None
+        vel_local = ball_vel - racket_vel
+        spin_local = ball_spin
+
+    orientation = _rotate_to_surface(racket_quat) if location == RacketContactLocation.BLACK else racket_quat.copy()
+    rotation = R.from_quat(orientation)
+    inv_rotation = rotation.inv()
+
+    vel_contact = inv_rotation.apply(vel_local)
+    spin_contact = inv_rotation.apply(spin_local)
+
+    baseline = _nakashima_baseline(np.concatenate([vel_contact, spin_contact]))
+
+    post_vel = rotation.apply(baseline[:3]) + racket_vel
+    post_spin = rotation.apply(baseline[3:])
 
     if racket_angular_vel is not None:
         post_vel += r_omega
@@ -212,13 +348,23 @@ def _init_onnx_rcm_0426(onnx_file):
     return session
 
 
-def _run_onnx_rcm_0426(session, ball_vel, ball_spin, _racket_pos, racket_quat, racket_vel):
+def _run_onnx_rcm_0426(session, ball_vel, ball_spin, racket_pos, racket_quat, racket_vel,
+                       ball_pos=None):
     """Run the old 6-input ONNX RCM (commit 1757e3ec).
 
-    Matches the C++ ResolveContactRacket with use_compact_residual_model=True
-    at that commit: transforms ball state into racket frame (no face detection,
-    no position input), runs inference, transforms back.
+    Without *ball_pos* this matches the C++ ResolveContactRacket with
+    use_compact_residual_model=True at that commit: transforms ball state into
+    racket frame (no face detection, no position input), runs inference,
+    transforms back.  The network was trained in the frame of the red face, so
+    black-face contacts are then fed mirrored inputs.
+
+    With *ball_pos* the contact face is determined as for the proposed model
+    (``_determine_contact_face``) and black-face contacts are evaluated in the
+    flipped frame (``_rotate_to_surface``).
     """
+    if ball_pos is not None and \
+            _determine_contact_face(ball_pos, racket_pos, racket_quat) == RacketContactLocation.BLACK:
+        racket_quat = _rotate_to_surface(np.asarray(racket_quat, dtype=np.float32)).astype(np.float64)
     racket_rotation = R.from_quat(racket_quat)
     inv_rotation = racket_rotation.inv()
 
@@ -819,6 +965,12 @@ RACKET_CONTACT_COLUMNS = [
     # ── C++ no-residual (refined) predictions ──
     "vx_post_Nakashima_cpp_refined", "vy_post_Nakashima_cpp_refined", "vz_post_Nakashima_cpp_refined",
     "wx_post_Nakashima_cpp_refined", "wy_post_Nakashima_cpp_refined", "wz_post_Nakashima_cpp_refined",
+    # ── Ablation: Proposed w/o dynamic att (att_factor forced to 1) ──
+    "vx_post_Nakashima_cpp_refined_no_att", "vy_post_Nakashima_cpp_refined_no_att", "vz_post_Nakashima_cpp_refined_no_att",
+    "wx_post_Nakashima_cpp_refined_no_att", "wy_post_Nakashima_cpp_refined_no_att", "wz_post_Nakashima_cpp_refined_no_att",
+    # ── Ablation: Proposed w/o residual NN (att_factor forced to 0) ──
+    "vx_post_Nakashima_cpp_refined_no_residual", "vy_post_Nakashima_cpp_refined_no_residual", "vz_post_Nakashima_cpp_refined_no_residual",
+    "wx_post_Nakashima_cpp_refined_no_residual", "wy_post_Nakashima_cpp_refined_no_residual", "wz_post_Nakashima_cpp_refined_no_residual",
     # ── Polyfit-refined quantities ──
     "x_polyfit", "y_polyfit", "z_polyfit",
     "vx_polyfit_pre", "vy_polyfit_pre", "vz_polyfit_pre",
@@ -960,6 +1112,7 @@ class RacketContactOptimizer:
              self._onnx_default_velxyz, self._onnx_default_spinxyz,
              self._onnx_default_posyz, self._onnx_default_vel_out,
              self._onnx_default_angvel_out, self._onnx_default_pos_out) = _init_onnx_rcm(str(_default_onnx_path))
+            _assert_baseline_matches_model(self._onnx_default_session)
         else:
             # Fall back to the tangential model if the default model is not available
             (self._onnx_default_session, self._onnx_default_inputs,
@@ -1617,6 +1770,33 @@ class RacketContactOptimizer:
                         except Exception as e:  # pylint: disable=broad-exception-caught
                             print(f"\tWarning: ONNX default refined (Nakashima_cpp_refined) failed: {e}")
                             _fill_nan("Nakashima_cpp_refined")
+
+                        # ── Ablation: Proposed w/o dynamic att (att_factor forced to 1) ──
+                        try:
+                            _noatt_vel, _noatt_spin = _run_onnx_rcm(
+                                self._onnx_default_session, self._onnx_default_inputs,
+                                self._onnx_default_velxyz, self._onnx_default_spinxyz,
+                                self._onnx_default_posyz, self._onnx_default_vel_out,
+                                self._onnx_default_angvel_out,
+                                _b_pos_ref.astype(np.float32), _b_vel_ref.astype(np.float32), _b_spin_ref.astype(np.float32),
+                                _r_pos_ref.astype(np.float32), _r_quat_ref.astype(np.float32), _r_vel_ref.astype(np.float32),
+                                output_names=["Velocity_Output", "Spin_Output"],
+                            )
+                            _store_pred((_noatt_vel, _noatt_spin), "Nakashima_cpp_refined_no_att")
+                        except Exception as e:  # pylint: disable=broad-exception-caught
+                            print(f"\tWarning: ONNX default refined w/o dynamic att failed: {e}")
+                            _fill_nan("Nakashima_cpp_refined_no_att")
+
+                        # ── Ablation: Proposed w/o residual NN (att_factor forced to 0) ──
+                        try:
+                            _norn_vel, _norn_spin = _run_nakashima_no_residual(
+                                _b_pos_ref.astype(np.float64), _b_vel_ref.astype(np.float64), _b_spin_ref.astype(np.float64),
+                                _r_pos_ref.astype(np.float64), _r_quat_ref.astype(np.float64), _r_vel_ref.astype(np.float64),
+                            )
+                            _store_pred((_norn_vel, _norn_spin), "Nakashima_cpp_refined_no_residual")
+                        except Exception as e:  # pylint: disable=broad-exception-caught
+                            print(f"\tWarning: Nakashima refined w/o residual NN failed: {e}")
+                            _fill_nan("Nakashima_cpp_refined_no_residual")
 
                         try:
                             _rcm_new = racket_contacts.RCM_TANGENTIAL_NEW

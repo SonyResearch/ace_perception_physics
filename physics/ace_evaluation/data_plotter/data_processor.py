@@ -566,6 +566,10 @@ def build_flight_segment_cache(match_collection: MatchCollection) -> FlightSegme
         'wx_post_nakashima_refined': [], 'wy_post_nakashima_refined': [], 'wz_post_nakashima_refined': [],
         'vx_post_cpp_refined': [], 'vy_post_cpp_refined': [], 'vz_post_cpp_refined': [],
         'wx_post_cpp_refined': [], 'wy_post_cpp_refined': [], 'wz_post_cpp_refined': [],
+        'vx_post_cpp_refined_no_att': [], 'vy_post_cpp_refined_no_att': [], 'vz_post_cpp_refined_no_att': [],
+        'wx_post_cpp_refined_no_att': [], 'wy_post_cpp_refined_no_att': [], 'wz_post_cpp_refined_no_att': [],
+        'vx_post_cpp_refined_no_residual': [], 'vy_post_cpp_refined_no_residual': [], 'vz_post_cpp_refined_no_residual': [],
+        'wx_post_cpp_refined_no_residual': [], 'wy_post_cpp_refined_no_residual': [], 'wz_post_cpp_refined_no_residual': [],
         'vx_post_rcm_tangential_refined': [], 'vy_post_rcm_tangential_refined': [], 'vz_post_rcm_tangential_refined': [],
         'wx_post_rcm_tangential_refined': [], 'wy_post_rcm_tangential_refined': [], 'wz_post_rcm_tangential_refined': [],
         'vx_post_rcm_tangential_polyfit': [], 'vy_post_rcm_tangential_polyfit': [], 'vz_post_rcm_tangential_polyfit': [],
@@ -1024,6 +1028,8 @@ def build_flight_segment_cache(match_collection: MatchCollection) -> FlightSegme
                                         ('cpp_tangential', 'ball_post_cpp_tangential'),
                                         ('nakashima_refined', 'ball_post_nakashima_refined'),
                                         ('cpp_refined', 'ball_post_cpp_refined'),
+                                        ('cpp_refined_no_att', 'ball_post_cpp_refined_no_att'),
+                                        ('cpp_refined_no_residual', 'ball_post_cpp_refined_no_residual'),
                                         ('rcm_tangential_refined', 'ball_post_rcm_tangential_refined'),
                                         ('rcm_tangential_polyfit', 'ball_post_rcm_tangential_polyfit'),
                                         ('onnx_rcm', 'ball_post_onnx_rcm'),
@@ -3579,6 +3585,10 @@ class DataProcessor:
             'wx_post_cpp_tangential': [], 'wy_post_cpp_tangential': [], 'wz_post_cpp_tangential': [],
             'vx_post_cpp_refined': [], 'vy_post_cpp_refined': [], 'vz_post_cpp_refined': [],
             'wx_post_cpp_refined': [], 'wy_post_cpp_refined': [], 'wz_post_cpp_refined': [],
+            'vx_post_cpp_refined_no_att': [], 'vy_post_cpp_refined_no_att': [], 'vz_post_cpp_refined_no_att': [],
+            'wx_post_cpp_refined_no_att': [], 'wy_post_cpp_refined_no_att': [], 'wz_post_cpp_refined_no_att': [],
+            'vx_post_cpp_refined_no_residual': [], 'vy_post_cpp_refined_no_residual': [], 'vz_post_cpp_refined_no_residual': [],
+            'wx_post_cpp_refined_no_residual': [], 'wy_post_cpp_refined_no_residual': [], 'wz_post_cpp_refined_no_residual': [],
             'vx_post_rcm_tangential_refined': [], 'vy_post_rcm_tangential_refined': [], 'vz_post_rcm_tangential_refined': [],
             'wx_post_rcm_tangential_refined': [], 'wy_post_rcm_tangential_refined': [], 'wz_post_rcm_tangential_refined': [],
             'vx_post_rcm_tangential_polyfit': [], 'vy_post_rcm_tangential_polyfit': [], 'vz_post_rcm_tangential_polyfit': [],
@@ -3790,6 +3800,8 @@ class DataProcessor:
                                                ('rcm_tangential', 'ball_post_rcm_tangential'),
                                                ('cpp_tangential', 'ball_post_cpp_tangential'),
                                                ('cpp_refined', 'ball_post_cpp_refined'),
+                                               ('cpp_refined_no_att', 'ball_post_cpp_refined_no_att'),
+                                               ('cpp_refined_no_residual', 'ball_post_cpp_refined_no_residual'),
                                                ('rcm_tangential_refined', 'ball_post_rcm_tangential_refined'),
                                                ('rcm_tangential_polyfit', 'ball_post_rcm_tangential_polyfit'),
                                                ('nakashima_refined', 'ball_post_nakashima_refined'),
@@ -4723,6 +4735,8 @@ class DataProcessor:
                 '0226_vel':   _col(cache.vel_rmse_all, 2),
                 'nakashima_vel': _col(cache.vel_rmse_all, 3),
                 '0426_vel':   _col(cache.vel_rmse_all, 4),
+                'vel_mag_first':  cache.vel_mag_first[mask],
+                'spin_mag_first': cache.spin_mag_first[mask],
             }
 
             # Build match_dates and shot_types for masked segments
@@ -4774,6 +4788,8 @@ class DataProcessor:
         error_0426_vel = []
         confidences = []
         durations = []
+        vel_mag_first_list = []
+        spin_mag_first_list = []
         match_dates_list = []
         shot_types_list = []
         base_folder = None
@@ -4829,6 +4845,26 @@ class DataProcessor:
                                 duration = time_vals[-1] - time_vals[0] if len(time_vals) > 1 else 0
                             else:
                                 duration = 0
+
+                            # Compute initial (first-point) velocity and spin magnitudes
+                            vel_mag_first_val = np.nan
+                            spin_mag_first_val = np.nan
+                            if 'vx_opt' in data.columns:
+                                first_row = data.iloc[0]
+                                vel_mag_first_val = np.sqrt(
+                                    first_row['vx_opt'] ** 2 + first_row['vy_opt'] ** 2
+                                    + first_row['vz_opt'] ** 2
+                                )
+                                if all(c in data.columns for c in ['wx_opt', 'wy_opt', 'wz_opt']):
+                                    spin_mag_first_val = np.sqrt(
+                                        first_row['wx_opt'] ** 2 + first_row['wy_opt'] ** 2
+                                        + first_row['wz_opt'] ** 2
+                                    )
+                                elif all(c in data.columns for c in ['wx', 'wy', 'wz']):
+                                    spin_mag_first_val = np.sqrt(
+                                        first_row['wx'] ** 2 + first_row['wy'] ** 2
+                                        + first_row['wz'] ** 2
+                                    )
 
                             # Compute confidence (min of spin confidence values at last point)
                             confidence = 1.0  # default
@@ -5065,6 +5101,8 @@ class DataProcessor:
 
                             confidences.append(confidence)
                             durations.append(duration)
+                            vel_mag_first_list.append(vel_mag_first_val)
+                            spin_mag_first_list.append(spin_mag_first_val)
                             match_dates_list.append(match_date_str)
                             shot_types_list.append(_fs_shot_type)
 
@@ -5090,6 +5128,8 @@ class DataProcessor:
             '0226_vel': np.array(error_0226_vel),
             'nakashima_vel': np.array(error_nakashima_vel),
             '0426_vel': np.array(error_0426_vel),
+            'vel_mag_first': np.array(vel_mag_first_list),
+            'spin_mag_first': np.array(spin_mag_first_list),
         }
 
         return error_dict, np.array(confidences), np.array(durations), base_folder, match_dates_list, np.array(shot_types_list, dtype=np.int32)

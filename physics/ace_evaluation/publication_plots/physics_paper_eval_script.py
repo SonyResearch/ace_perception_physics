@@ -628,6 +628,25 @@ AERO_OPT_FM = FieldMapping(
     "ground_truth_200/aerodynamics/pos_optimized",
     "ground_truth_200/aerodynamics/t",
 )
+NAKASHIMA_REFINED_FM = FieldMapping(
+    "Nakashima (refined)",
+    "ground_truth_200/racket_contacts/simulated_trajectories_nakashima_refined",
+    None,
+)
+PROPOSED_FIG6_FM = FieldMapping(
+    "Proposed (Fig. 6 residual RCM + aero)",
+    "ground_truth_200/racket_contacts/simulated_trajectories_cpp_no_residual_refined",
+    None,
+)
+
+# --model choices (racket contact model followed by its aerodynamics model)
+LANDING_MODELS = {
+    "nakashima": NAKASHIMA,
+    "nakashima_refined": NAKASHIMA_REFINED_FM,
+    "durr": ONNX_0426_FM,
+    "proposed": ONNX_ALEX_FM,
+    "proposed_fig6": PROPOSED_FIG6_FM,
+}
 
 
 def analyse_data(
@@ -990,6 +1009,19 @@ def main():
     group.add_argument(
         "--scan-dir", help="Scan a directory recursively for data.h5 files"
     )
+    parser.add_argument(
+        "--model", choices=sorted(LANDING_MODELS), default="proposed",
+        help="Racket + aerodynamics model whose simulated landing is evaluated",
+    )
+    parser.add_argument(
+        "--split", choices=["all", "dev", "test"], default="all",
+        help="Restrict to the dev or test recording dates of --split-file",
+    )
+    parser.add_argument(
+        "--split-file", default=None,
+        help="Dev/test split JSON (default: splits/dev_test_split.json)",
+    )
+    parser.add_argument("--save", default=None, help="Save the figure here instead of showing it")
     args = parser.parse_args()
 
     data_dir = args.data_dir
@@ -1008,6 +1040,13 @@ def main():
         contact_h5_fpaths = load_h5_file_list_from_json(
             os.path.join(data_dir, "hdf5_physics_pseudogt", "validation_h5_files.json")
         )
+
+    if args.split != "all":
+        from ace_evaluation.identification.split import filter_h5_files, load_split
+
+        split = load_split(args.split_file)
+        contact_h5_fpaths = filter_h5_files(contact_h5_fpaths, split, args.split)
+        print(f"{len(contact_h5_fpaths)} {args.split} file(s) (test dates: {', '.join(split['test_dates'])})")
 
     COMPARE_SIDE_BY_SIDE = False
 
@@ -1036,17 +1075,10 @@ def main():
             axs[0, col].set_title(fm.desc)
 
     else:
-        # Single field mapping
-        # fm = NAKASHIMA
-        fm = ONNX_ALEX_FM # proposed model
-        # fm = ONNX_0426_FM
-        
-        ## fm = ONNX_RCM_FM
-        ## fm = RCM_POLYFIT_FM
-        # fm = AERO_0226_FM
-        # fm = AERO_0426_FM
-        # fm = AERO_NAKASHIMA_FM
-        # fm = AERO_OPT_FM
+        # Single field mapping (--model); other mappings: ONNX_RCM_FM, RCM_POLYFIT_FM,
+        # AERO_0226_FM, AERO_0426_FM, AERO_NAKASHIMA_FM, AERO_OPT_FM
+        fm = LANDING_MODELS[args.model]
+        print(f"Model: {args.model} ({fm.ball_traj_sim_name})")
 
         (
             act_landing_pos_arr,
@@ -1059,6 +1091,10 @@ def main():
         )
 
         if act_landing_pos_arr.shape[0] > 0:
+            dist = np.linalg.norm(sim_landing_pos_arr[:, :2] - act_landing_pos_arr[:, :2], axis=1)
+            p25, p50, p75 = np.nanpercentile(dist, [25, 50, 75])
+            print(f"Landing error [m] (n={np.sum(~np.isnan(dist))}): 25th={p25:.3f} median={p50:.3f} "
+                  f"75th={p75:.3f} mean={np.nanmean(dist):.3f}")
             _fig, axs = plt.subplots(2, 1, figsize=(3.5, 5), constrained_layout=True)
             axs = axs.flatten()
             plot_landing_error_1D_hist(axs[0], sim_landing_pos_arr, act_landing_pos_arr)
@@ -1066,7 +1102,11 @@ def main():
         if len(act_net_contact_arr) > 0:
             plot_net_contact_confusion_matrix(sim_net_contact_arr, act_net_contact_arr)
 
-    plt.show()
+    if args.save:
+        plt.figure(1).savefig(args.save)
+        print(f"Saved {args.save}")
+    else:
+        plt.show()
 
 
 if __name__ == "__main__":

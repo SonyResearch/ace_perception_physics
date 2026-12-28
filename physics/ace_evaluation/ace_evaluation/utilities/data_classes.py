@@ -173,6 +173,12 @@ class RacketContactEvent(Event):
     ball_post_cpp_refined: Optional[
         BallState
     ] = None  # C++ no-residual (refined inputs)
+    ball_post_cpp_refined_no_att: Optional[
+        BallState
+    ] = None  # Ablation: Proposed w/o dynamic att (att_factor forced to 1)
+    ball_post_cpp_refined_no_residual: Optional[
+        BallState
+    ] = None  # Ablation: Proposed w/o residual NN (att_factor forced to 0)
     ball_post_rcm_tangential: Optional[BallState] = None  # RCM tangential
     ball_post_cpp_tangential: Optional[BallState] = None  # C++ with tangential COR ONNX
     ball_post_rcm_tangential_refined: Optional[
@@ -1588,6 +1594,8 @@ class MatchCollection:
             ("ball_post_exp", "{comp}_post_Nakashima_exp"),
             ("ball_post_piecewise", "{comp}_post_Nakashima_piecewise"),
             ("ball_post_cpp_refined", "{comp}_post_Nakashima_cpp_refined"),
+            ("ball_post_cpp_refined_no_att", "{comp}_post_Nakashima_cpp_refined_no_att"),
+            ("ball_post_cpp_refined_no_residual", "{comp}_post_Nakashima_cpp_refined_no_residual"),
             ("ball_post_rcm_tangential", "{comp}_post_RCM_tangential"),
             ("ball_post_cpp_tangential", "{comp}_post_cpp_tangential"),
             ("ball_post_nakashima_refined", "{comp}_post_Nakashima_refined"),
