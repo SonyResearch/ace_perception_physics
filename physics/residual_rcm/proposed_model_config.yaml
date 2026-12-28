@@ -8,6 +8,15 @@ general:
   dataset_path: ${hydra:runtime.cwd}/residual_rcm/data/refined_contacts_FK_train_processed.csv
   figures_path: ${hydra:runtime.cwd}/residual_rcm/data/figures/
 
+  # Dev/test split by recording date shared with all physics models
+  # (null -> random contact-level split with train/val/test_perc), e.g.
+  #   general.split_file=${hydra:runtime.cwd}/splits/dev_test_split.json
+  split_file: null
+  # Physics config providing the base model parameters (racket.proposed.base);
+  # null -> submitted values (residual_rcm/scripts/utils.py::TANGENTIAL_COR_PARAMS), e.g.
+  #   general.physics_config=${hydra:runtime.cwd}/configs/physics/identified_dev.yaml
+  physics_config: null
+
 
 ### Hyperparameters ###
 neural_network:
@@ -117,10 +126,19 @@ neural_network:
   # Wheter or not applying the Analytical Nakashima model as input to the model (velocity and spin)
   residual_model_bool: True # False
 
-  nakashima_type: tangential_COR # tangential_COR, default
+  # Base model under the residual:
+  #   tangential_COR  - updated base model of the paper (Sec. III-D)
+  #   exponential_COR - base model of the Dürr et al. ONNX (residual_model_compact.exponential.onnx):
+  #                     Nakashima with kp=0.698263, e_r = 1.051 exp(-0.048 |vn|), no normal-spin damping
+  #   default         - original Nakashima (get_params())
+  nakashima_type: tangential_COR
   plot_histograms: False
 
 # Path management is handled above
   dataset_path: ${general.dataset_path}
+  split_file: ${general.split_file}
+  physics_config: ${general.physics_config}
 
   model_name: proposed_model
+  # ONNX file name (without .onnx); null -> <model_name>_<nakashima_type>_residual
+  export_name: null

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2024-2026, Sony AI Inc.
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Tuple, Dict
@@ -33,6 +34,52 @@ def get_params(
     return parameters
 
 
+# Updated base model (tangential_COR) parameters used for the submitted model.
+# configs/physics/*.yaml -> racket.proposed.base overrides them (see load_base_params).
+TANGENTIAL_COR_PARAMS = {
+    "e0": 0.914327,
+    "e1": -0.022615,
+    "et0": 0.792148,
+    "et1": -0.007394,
+    "c_spin": 0.276443,
+}
+
+
+# Base model of the Dürr et al. baseline, as baked into
+# ace_evaluation/models/residual_model_compact.exponential.onnx:
+#   Nakashima matrix with kp = 0.698263 (no normal-spin damping), and the normal
+#   restitution replaced by e_r = cor_a * exp(-cor_b |vn|) (not clipped).
+EXPONENTIAL_COR_PARAMS = {
+    "kp": 0.698263,
+    "cor_a": 1.051,
+    "cor_b": 0.048,
+}
+
+
+def load_base_params(physics_config, method="tangential_COR") -> Dict[str, float]:
+    """Base model parameters for ``method``.
+
+    tangential_COR: from a physics config YAML (``racket.proposed.base``), or the submitted values.
+    exponential_COR: fixed values of the Dürr et al. ONNX (EXPONENTIAL_COR_PARAMS).
+    default: none (uses get_params()).
+    """
+    if method == "exponential_COR":
+        return dict(EXPONENTIAL_COR_PARAMS)
+    if method != "tangential_COR":
+        return {}
+    if not physics_config:
+        return dict(TANGENTIAL_COR_PARAMS)
+    with open(physics_config, mode="r", encoding="utf-8") as file:
+        base = yaml.safe_load(file)["racket"]["proposed"]["base"]
+    return {k: float(base[k]) for k in TANGENTIAL_COR_PARAMS}
+
+
+def load_test_dates(split_file) -> set:
+    """Test recording dates (YYYYMMDD) of a dev/test split JSON (splits/dev_test_split.json)."""
+    with open(split_file, mode="r", encoding="utf-8") as file:
+        return {int(d) for d in json.load(file)["test_dates"]}
+
+
 def get_nakashima_matrix(physics):
     """
     Compute the combined matrix of naskashima as in physics_layer based on the instance attributes.
@@ -59,19 +106,43 @@ def get_nakashima_matrix(physics):
     return combined_matrix
 
 
-def get_dynamic_nakashima_res(nakashima_mat, model_input, method="default"):
+def get_dynamic_nakashima_res(nakashima_mat, model_input, method="default", base_params=None):
     """
-    method: 'tangential_COR' or 'default'
+    method: 'tangential_COR', 'exponential_COR' or 'default'
+    base_params: parameters of ``method`` (default: TANGENTIAL_COR_PARAMS / EXPONENTIAL_COR_PARAMS)
     """
 
-    if method == "tangential_COR":
+    if method == "exponential_COR":
+        p = base_params or EXPONENTIAL_COR_PARAMS
         r = 0.02
-        e0 = 0.914327
-        e1 = -0.022615
+        kp = p["kp"]
+        mat = torch.tensor(
+            [
+                [0, 0, 0, 0, 0, 0],
+                [0, 1 - kp, 0, 0, 0, kp * r],
+                [0, 0, 1 - kp, 0, -kp * r, 0],
+                [0, 0, 0, 1, 0, 0],
+                [0, 0, -1.5 * kp / r, 0, 1 - 1.5 * kp, 0],
+                [0, 1.5 * kp / r, 0, 0, 0, 1 - 1.5 * kp],
+            ],
+            dtype=model_input.dtype,
+            device=model_input.device,
+        )
+        nakashima_output = model_input @ mat.T
+        vn = model_input[:, 0]
+        e_r = p["cor_a"] * torch.exp(-p["cor_b"] * torch.abs(vn))
+        nakashima_output[:, 0] = -e_r * vn
+        return nakashima_output
+
+    if method == "tangential_COR":
+        p = base_params or TANGENTIAL_COR_PARAMS
+        r = 0.02
+        e0 = p["e0"]
+        e1 = p["e1"]
         alpha = 0.0
-        et0 = 0.792148
-        et1 = -0.007394
-        c_spin = 0.276443
+        et0 = p["et0"]
+        et1 = p["et1"]
+        c_spin = p["c_spin"]
 
         batch_size = model_input.shape[0]
 

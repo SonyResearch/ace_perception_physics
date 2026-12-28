@@ -14,10 +14,10 @@ from omegaconf import DictConfig
 from pytorch_lightning import LightningDataModule
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import MinMaxScaler, QuantileTransformer, RobustScaler, StandardScaler
-from torch.utils.data import DataLoader, TensorDataset, random_split
+from torch.utils.data import DataLoader, Subset, TensorDataset, random_split
 
 
-from utils import get_params, get_nakashima_matrix
+from utils import get_params, get_nakashima_matrix, load_test_dates
 
 
 class Scaler(Enum):
@@ -233,6 +233,9 @@ class ArrayDataModule(LightningDataModule):
         self.test_perc: float = cfg.test_perc
         self.val_perc: float = cfg.val_perc
         self.seed_splitting: int = seed_splitting
+        # Dev/test split by recording date shared with the other physics models
+        # (splits/dev_test_split.json).  When unset, the random contact-level split is used.
+        self.split_file = cfg.get("split_file", None)
 
         ## input ###
         self.input_types = cfg.input_types
@@ -270,17 +273,30 @@ class ArrayDataModule(LightningDataModule):
 
         full_dataset = TensorDataset(data_tensor, labels_tensor)
 
-        total_samples = len(self.input_dataset)
-        self.train_size = int(self.train_perc * total_samples)
-        
-        self.val_size = int(self.val_perc * total_samples) 
-        self.test_size = total_samples - self.train_size - self.val_size
+        if self.split_file:
+            # Test = recording dates listed in the split file; validation = random
+            # val_perc of the remaining (dev) contacts, used for early stopping only.
+            is_test = np.isin(self.dates, list(load_test_dates(self.split_file)))
+            dev_idx = np.random.default_rng(self.seed_splitting).permutation(np.flatnonzero(~is_test))
+            n_val = int(round(self.val_perc * len(dev_idx)))
+            self.train_dataset = Subset(full_dataset, dev_idx[n_val:].tolist())
+            self.val_dataset = Subset(full_dataset, dev_idx[:n_val].tolist())
+            self.test_dataset = Subset(full_dataset, np.flatnonzero(is_test).tolist())
+            self.train_size, self.val_size, self.test_size = (
+                len(self.train_dataset), len(self.val_dataset), len(self.test_dataset))
+            print(f"Date split from {self.split_file}")
+        else:
+            total_samples = len(self.input_dataset)
+            self.train_size = int(self.train_perc * total_samples)
 
-        self.train_dataset, self.val_dataset, self.test_dataset = random_split(
-            full_dataset,
-            [self.train_size, self.val_size, self.test_size],
-            generator=torch.Generator().manual_seed(self.seed_splitting),
-        )
+            self.val_size = int(self.val_perc * total_samples)
+            self.test_size = total_samples - self.train_size - self.val_size
+
+            self.train_dataset, self.val_dataset, self.test_dataset = random_split(
+                full_dataset,
+                [self.train_size, self.val_size, self.test_size],
+                generator=torch.Generator().manual_seed(self.seed_splitting),
+            )
 
         print(f"train: {len(self.train_dataset)}, val: {len(self.val_dataset)}, test: {len(self.test_dataset)}")
 
@@ -326,6 +342,7 @@ class ArrayDataModule(LightningDataModule):
         data["date"] = pd.to_datetime(data["date"], format="%Y%m%d")
         data = data[(data["date"] >= start_date) & (data["date"] < end_date)]
         print(f"Only considering data between: [{start_date}, {end_date})")
+        self.dates = data["date"].dt.strftime("%Y%m%d").astype(int).to_numpy()
 
         ####### input cols ######
         before_ball_vel = [

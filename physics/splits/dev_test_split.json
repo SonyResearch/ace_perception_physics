@@ -1,0 +1,326 @@
+{
+  "unit": "recording_date",
+  "description": "Dev/test split by recording date, shared by aerodynamics, table contact, racket base and residual RCM identification.  Dates not listed in test_dates are dev.",
+  "created": "2026-11-06T09:40:04",
+  "test_frac_target": 0.2,
+  "test_dates": [
+    "20251128",
+    "20251202",
+    "20260210",
+    "20260320",
+    "20260406"
+  ],
+  "dev_dates": [
+    "20251112",
+    "20251127",
+    "20251201",
+    "20251203",
+    "20260217",
+    "20260220",
+    "20260225",
+    "20260226",
+    "20260304",
+    "20260311",
+    "20260313",
+    "20260318",
+    "20260319",
+    "20260324",
+    "20260325",
+    "20260403",
+    "20260409",
+    "20260416",
+    "20260417",
+    "20260420"
+  ],
+  "stats": {
+    "rcm_csv": {
+      "dev": 3764,
+      "test": 940,
+      "test_frac": 0.1998
+    },
+    "flight_segments": {
+      "dev": 46407,
+      "test": 11635,
+      "test_frac": 0.2005
+    },
+    "table_contacts": {
+      "dev": 20738,
+      "test": 5175,
+      "test_frac": 0.1997
+    },
+    "racket_contacts": {
+      "dev": 9180,
+      "test": 2290,
+      "test_frac": 0.1997
+    }
+  },
+  "per_date": {
+    "20251112": {
+      "flight_segments": 1921,
+      "table_contacts": 852,
+      "racket_contacts": 381,
+      "rcm_csv": 179,
+      "players": [
+        "hagii",
+        "murano"
+      ],
+      "subset": "dev"
+    },
+    "20251127": {
+      "flight_segments": 3785,
+      "table_contacts": 1700,
+      "racket_contacts": 734,
+      "rcm_csv": 535,
+      "players": [
+        "nagao"
+      ],
+      "subset": "dev"
+    },
+    "20251128": {
+      "flight_segments": 3709,
+      "table_contacts": 1668,
+      "racket_contacts": 750,
+      "rcm_csv": 523,
+      "players": [
+        "hagii"
+      ],
+      "subset": "test"
+    },
+    "20251201": {
+      "flight_segments": 2914,
+      "table_contacts": 1306,
+      "racket_contacts": 589,
+      "rcm_csv": 359,
+      "players": [
+        "nozaki",
+        "takenaka",
+        "yoshimura"
+      ],
+      "subset": "dev"
+    },
+    "20251202": {
+      "flight_segments": 2311,
+      "table_contacts": 1021,
+      "racket_contacts": 483,
+      "rcm_csv": 329,
+      "players": [
+        "maehara",
+        "saeki"
+      ],
+      "subset": "test"
+    },
+    "20251203": {
+      "flight_segments": 2809,
+      "table_contacts": 1263,
+      "racket_contacts": 584,
+      "rcm_csv": 430,
+      "players": [
+        "kawamata",
+        "taira"
+      ],
+      "subset": "dev"
+    },
+    "20260210": {
+      "flight_segments": 870,
+      "table_contacts": 383,
+      "racket_contacts": 127,
+      "rcm_csv": 88,
+      "players": [
+        "sasaki"
+      ],
+      "subset": "test"
+    },
+    "20260217": {
+      "flight_segments": 1824,
+      "table_contacts": 806,
+      "racket_contacts": 362,
+      "rcm_csv": 230,
+      "players": [
+        "nagao"
+      ],
+      "subset": "dev"
+    },
+    "20260220": {
+      "flight_segments": 2465,
+      "table_contacts": 1132,
+      "racket_contacts": 515,
+      "rcm_csv": 347,
+      "players": [
+        "shiomi"
+      ],
+      "subset": "dev"
+    },
+    "20260225": {
+      "flight_segments": 3858,
+      "table_contacts": 1775,
+      "racket_contacts": 766,
+      "rcm_csv": 587,
+      "players": [
+        "murano",
+        "takenaka"
+      ],
+      "subset": "dev"
+    },
+    "20260226": {
+      "flight_segments": 3009,
+      "table_contacts": 1395,
+      "racket_contacts": 515,
+      "rcm_csv": 406,
+      "players": [
+        "shiomi"
+      ],
+      "subset": "dev"
+    },
+    "20260304": {
+      "flight_segments": 0,
+      "table_contacts": 0,
+      "racket_contacts": 0,
+      "rcm_csv": 465,
+      "players": [
+        "ono"
+      ],
+      "subset": "dev"
+    },
+    "20260311": {
+      "flight_segments": 0,
+      "table_contacts": 0,
+      "racket_contacts": 0,
+      "rcm_csv": 226,
+      "players": [
+        "nagao"
+      ],
+      "subset": "dev"
+    },
+    "20260313": {
+      "flight_segments": 451,
+      "table_contacts": 187,
+      "racket_contacts": 81,
+      "rcm_csv": 0,
+      "players": [
+        "kawamata"
+      ],
+      "subset": "dev"
+    },
+    "20260318": {
+      "flight_segments": 6150,
+      "table_contacts": 2742,
+      "racket_contacts": 1223,
+      "rcm_csv": 0,
+      "players": [
+        "okano",
+        "shiomi"
+      ],
+      "subset": "dev"
+    },
+    "20260319": {
+      "flight_segments": 3395,
+      "table_contacts": 1504,
+      "racket_contacts": 693,
+      "rcm_csv": 0,
+      "players": [
+        "takenaka"
+      ],
+      "subset": "dev"
+    },
+    "20260320": {
+      "flight_segments": 2097,
+      "table_contacts": 927,
+      "racket_contacts": 400,
+      "rcm_csv": 0,
+      "players": [
+        "kawamata"
+      ],
+      "subset": "test"
+    },
+    "20260324": {
+      "flight_segments": 2319,
+      "table_contacts": 1019,
+      "racket_contacts": 446,
+      "rcm_csv": 0,
+      "players": [
+        "shiomi"
+      ],
+      "subset": "dev"
+    },
+    "20260325": {
+      "flight_segments": 4086,
+      "table_contacts": 1800,
+      "racket_contacts": 815,
+      "rcm_csv": 0,
+      "players": [
+        "igarashi",
+        "kihara",
+        "ryuzaki"
+      ],
+      "subset": "dev"
+    },
+    "20260403": {
+      "flight_segments": 766,
+      "table_contacts": 332,
+      "racket_contacts": 146,
+      "rcm_csv": 0,
+      "players": [
+        "kawamata"
+      ],
+      "subset": "dev"
+    },
+    "20260406": {
+      "flight_segments": 2648,
+      "table_contacts": 1176,
+      "racket_contacts": 530,
+      "rcm_csv": 0,
+      "players": [
+        "kawamata"
+      ],
+      "subset": "test"
+    },
+    "20260409": {
+      "flight_segments": 1765,
+      "table_contacts": 770,
+      "racket_contacts": 344,
+      "rcm_csv": 0,
+      "players": [
+        "igarashi"
+      ],
+      "subset": "dev"
+    },
+    "20260416": {
+      "flight_segments": 2460,
+      "table_contacts": 1096,
+      "racket_contacts": 506,
+      "rcm_csv": 0,
+      "players": [
+        "ono"
+      ],
+      "subset": "dev"
+    },
+    "20260417": {
+      "flight_segments": 1479,
+      "table_contacts": 637,
+      "racket_contacts": 286,
+      "rcm_csv": 0,
+      "players": [
+        "ryuzaki"
+      ],
+      "subset": "dev"
+    },
+    "20260420": {
+      "flight_segments": 951,
+      "table_contacts": 422,
+      "racket_contacts": 194,
+      "rcm_csv": 0,
+      "players": [
+        "hirano"
+      ],
+      "subset": "dev"
+    }
+  },
+  "sources": {
+    "hdf5_root": "/home/naoya/data/RCM_evaluation/hdf5_physics_pseudogt/tyo01",
+    "rcm_csv": "/home/naoya/code/ace_perception_physics/physics/residual_rcm/data/refined_contacts_FK_train_processed.csv",
+    "rcm_csv_date_window": [
+      20251101,
+      20270101
+    ]
+  }
+}

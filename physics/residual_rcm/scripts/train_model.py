@@ -21,6 +21,7 @@ from utils import (
     get_params,
     get_dynamic_nakashima_res,
     get_nakashima_matrix,
+    load_base_params,
     torch_calc_dist_cluster,
     torch_dist_att_func,
 )
@@ -130,6 +131,10 @@ class Regressor(L.LightningModule):
         self.cluster_centers: torch.Tensor = torch.Tensor(cluster_centers)
 
         self.nakashima_type = cfg.nakashima_type
+        # base model parameters: tangential_COR from the physics config (racket.proposed.base) or the
+        # submitted values; exponential_COR from the Dürr et al. ONNX (utils.EXPONENTIAL_COR_PARAMS)
+        self.base_params = load_base_params(cfg.get("physics_config", None), method=self.nakashima_type)
+        print(f"\n*base model ({self.nakashima_type}) parameters: {self.base_params}")
 
         # Build the encoders
         self.input_encoder_idx_map = {}
@@ -190,6 +195,8 @@ class Regressor(L.LightningModule):
         self.model_name: str = cfg.model_name
         if self.residual_model_bool:
             self.model_name += "_" + self.nakashima_type + "_residual"
+        if cfg.get("export_name", None):
+            self.model_name = cfg.export_name
 
     def build_shared_network(self, current_dim, use_BN=False) -> nn.Sequential:
         """Build the Shared feature layers of the model"""
@@ -233,7 +240,8 @@ class Regressor(L.LightningModule):
             with torch.no_grad():
 
                 nakashima_output = get_dynamic_nakashima_res(
-                    self.gradient_matrix.to(device=self.device), model_input[:, :6], method=self.nakashima_type
+                    self.gradient_matrix.to(device=self.device), model_input[:, :6], method=self.nakashima_type,
+                    base_params=self.base_params,
                 )
 
                 test_min_dist = torch_calc_dist_cluster(
@@ -346,6 +354,8 @@ class Regressor(L.LightningModule):
 
     def export_to_onnx(self):
         """Export the model to onnx configuration"""
+        self.eval()
+
         # Define a dummy input similar to what is used in the deploy method
         dummy_input = torch.randn((1, self.input_dim), device=self.device)
 
